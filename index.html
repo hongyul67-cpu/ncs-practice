@@ -4,6 +4,7 @@
 <meta charset="utf-8">
 <!-- 수업용 「모두 같은 문제」 — ?fix=1 로 열면 문제·보기 순서가 고정됩니다 -->
 <script src="https://hongyul67-cpu.github.io/links/fixorder.js"></script>
+<script src="https://hongyul67-cpu.github.io/links/print-exam.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <title>NCS 문제풀이 연습</title>
@@ -617,6 +618,39 @@ function buildFromHistory(cfg){
   return cand.slice(0,cfg.count).map(function(x){ return { area:x.area, q:prep(x.raw) }; });
 }
 
+/* ─────────────── 교사용 시험지 PDF (links/print-exam.js) ───────────────
+   교사 암호로 열었을 때만 단추가 보인다. 회차가 없는 문제은행이라 「영역 × 기초/심화」 묶음으로 뽑는다.
+   교재 실전 문항은 잠금이 풀려 합류한 뒤에만 들어간다. 순서·보기는 문제은행 그대로(섞지 않음). */
+if(window.PrintExam) PrintExam.attach({
+  tool:'NCS 직업기초능력', mount:'#pePrint',
+  isTeacher:function(){ return !!LOCK.teacher; },
+  sets:function(){
+    var out=[];
+    ORDER.forEach(function(k){
+      [['basic','기초'],['hard','심화']].forEach(function(lv){
+        var list=pool(k,lv[0]);
+        if(!list.length) return;
+        /* 한 묶음이 200문항 가까이 되는 영역이 있어, 50문항이 넘으면 40문항씩 나눠 시험지 한 벌 크기로 */
+        var per = list.length > 50 ? 40 : list.length;
+        for(var s0=0; s0<list.length; s0+=per){
+          var part=list.slice(s0, s0+per), whole = per>=list.length;
+          out.push({ id:k+'/'+lv[0]+'/'+s0, group:areaIc(k)+' '+areaName(k),
+            title:areaName(k)+' — '+lv[1]+(whole?'':' '+(s0+1)+'~'+(s0+part.length)+'번'),
+            items:item(part, k) });
+        }
+      });
+    });
+    return out;
+    function item(list, k){
+      return list.map(function(q){ return {
+        q:esc(q.q)+(q.cond?'<div class="cond">'+esc(q.cond)+'</div>':'')+(q.table?renderTable(q.table):''),
+        o:q.opts.map(esc), a:q.answer,
+        e:(q.why?esc(q.why):'')+(window.EXFIG?EXFIG.html({ area:k, q:q.q, cond:q.cond, a:q.opts[q.answer], why:q.why }):'') }; });
+    }
+  },
+  css:'.cond{white-space:pre-line;border:1px solid #555;padding:3px 7px;margin:3px 0;font-size:.95em}'
+});
+
 /* ─────────────── 화면: 설정 ─────────────── */
 function renderSetup(){
   var totalBank=countAll();
@@ -641,6 +675,7 @@ function renderSetup(){
   +'<h1>NCS 문제풀이 연습</h1>'
   +'<p class="tagline">문제은행 <b style="color:var(--ink)">'+totalBank+'문항</b>에서 매번 새로 랜덤 출제 → 자체 채점. 반복 복습용.</p>'
   +lockCardHtml()
+  +'<div id="pePrint"></div>'
   +'<div class="mystat"><span>📈 '+statLine+'</span>'
     +(st.solved?'<button class="linkbtn" id="clrHist">기록 지우기</button>':'')+'</div>'
   +'<div class="card">'
@@ -721,6 +756,7 @@ function renderSetup(){
   };});
   app.querySelector('#pickField').style.display = (CFG.src==='random'&&CFG.mode==='pick') ? '' : 'none';
   app.querySelector('#startBtn').onclick=start;
+  if(window.PrintExam) PrintExam.refresh();
 }
 function updateModeHint(){
   var el=app.querySelector('#modeHint'); if(!el) return;
