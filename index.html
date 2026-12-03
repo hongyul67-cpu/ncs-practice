@@ -5,6 +5,8 @@
 <!-- 수업용 「모두 같은 문제」 — ?fix=1 로 열면 문제·보기 순서가 고정됩니다 -->
 <script src="https://hongyul67-cpu.github.io/links/fixorder.js"></script>
 <script src="https://hongyul67-cpu.github.io/links/print-exam.js"></script>
+<!-- 풀이·결과 화면은 공용 CBT 시험 화면(11개 CBT 도구가 같은 모양). 못 불러오면 아래 예전 화면 그대로 -->
+<script src="https://hongyul67-cpu.github.io/links/cbt-exam.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <title>NCS 문제풀이 연습</title>
@@ -189,6 +191,18 @@
   .rev .exfig figcaption{color:var(--sub)}
   .rev .yourans{font-size:.82rem; color:var(--bad); margin-top:8px}
   hr.sep{border:none; border-top:1px solid var(--line); margin:20px 0}
+  /* 공용 CBT 시험 화면(cbt-exam.js, 밝은 바탕) 안에서 쓰는 이 도구 글자 모양 — 위의 어두운 꾸밈을 덮는다 */
+  .cx-root .cond{background:#f4f7fb; border:1px solid #cfd8e3; border-left:3px solid #3b6fd8;
+    color:#2b3645; font-weight:400; font-size:.95em; margin:10px 0 4px}
+  .cx-root table.qt{font-size:.92em; font-weight:400}
+  .cx-root table.qt th,.cx-root table.qt td{border:1px solid #cfd8e3}
+  .cx-root table.qt th{background:#e8eef8; color:#1b2430}
+  .cx-root .tscroll{margin:10px 0 4px}
+  .cx-root .exfig{margin-top:10px; display:grid; gap:12px}
+  .cx-root .exfig figure.fig{max-width:520px; width:100%}
+  .ncs-tool{display:flex; flex-direction:column; gap:10px}
+  .ncs-tool .grade{font-size:17px; font-weight:800}
+  .ncs-tool .row{display:flex; gap:8px; flex-wrap:wrap}
   @media(max-width:560px){ .wrap{padding:14px 12px 70px} .qtext{font-size:1.04rem} .score{font-size:2.8rem} }
 </style>
 </head>
@@ -783,8 +797,68 @@ function start(){
   }
   if(!list.length){ alert('출제할 문항이 없습니다. 난이도/영역을 바꿔 보세요.'); return; }
   S={ list:list, answers:list.map(function(){return null;}), i:0, startedAt:Date.now(), cfg:cfg };
-  renderQuiz();
+  launch();
 }
+/* 풀이 화면 열기 — 공용 CBT 시험 화면이 있으면 그것으로, 없으면 예전 화면 */
+function launch(){
+  if(window.CBTExam) cbtRun();
+  else { renderQuiz(); window.scrollTo(0,0); }
+}
+
+/* ─────────────── 공용 CBT 시험 화면 (links/cbt-exam.js) ───────────────
+   시험·결과 화면은 엔진이 그린다. 채점 뒤 기록(학습 기록·계급·결과 제출)은 이 파일이 한다(recordResult).
+   시간 제한 없음 · 합격 판정 없음(예전과 같음, 등급 글귀만). ⭐ 담기는 결과 화면 도구 칸에서 한꺼번에. */
+var SRC_NAME={ random:'랜덤 출제', wrong:'틀린 문항', star:'별표 문항', fresh:'안 푼 문항' };
+var LV_NAME={ all:'', basic:' · 기초', hard:' · 심화' };
+function itemHtml(q){
+  return esc(q.q)+(q.cond?'<div class="cond">'+esc(q.cond)+'</div>':'')+(q.table?renderTable(q.table):'');
+}
+function whyHtml(it){
+  var q=it.q;
+  return (q.why?esc(q.why).replace(/\n/g,'<br>'):'')
+    +(window.EXFIG?EXFIG.html({ area:it.area, q:q.q, cond:q.cond, a:q.opts[q.answer], why:q.why }):'');
+}
+function cbtRun(){
+  var ss=S, c=ss.cfg||{};
+  CBTExam.start({
+    tool:'NCS 직업기초능력',
+    title: ss.title || ((SRC_NAME[c.src]||'랜덤 출제')+(LV_NAME[c.level]||'')+' · '+ss.list.length+'문항'),
+    items: ss.list.map(function(it,i){
+      return { q:itemHtml(it.q), o:it.q.opts.map(esc), a:it.q.answer, subject:areaName(it.area), no:i+1, e:whyHtml(it) };
+    }),
+    minutes:0, pass:false,
+    subjects: ORDER.map(areaName),
+    above:'.fx-banner,.fx-flash',
+    retryText:'새 문제 다시',
+    onRetry:function(){ start(); },
+    onExit:function(){ renderSetup(); window.scrollTo(0,0); },
+    onFinish:function(r){
+      S=ss;
+      S.answers=r.answers.map(function(x){ return x==null?null:x; });
+      S.finishedAt=S.startedAt+r.sec*1000;
+      var R=recordResult();
+      return {
+        html:'<div class="ncs-tool">'
+          +'<div class="grade">'+R.grade+' <span style="font-weight:600;font-size:14px;color:#5b6778">· 틀린 문제는 처음 화면 「❌ 틀린 문항」에서 다시 풀 수 있어요</span></div>'
+          +'<div class="row">'
+          +(R.wrongs.length?'<button class="cx-btn" data-k="star">⭐ 틀린 문항 모두 담기 ('+R.wrongs.length+')</button>'
+                           +'<button class="cx-btn" data-k="wrong">❌ 틀린 문항만 풀기</button>':'')
+          +(hasRC()?'<button class="cx-btn pri" data-k="submit">📤 선생님께 결과 제출</button>':'')
+          +'</div></div>',
+        after:function(el){
+          var bs=el.querySelector('[data-k="star"]'), bw=el.querySelector('[data-k="wrong"]'), bt=el.querySelector('[data-k="submit"]');
+          if(bs) bs.onclick=function(){
+            R.wrongs.forEach(function(w){ starOn(w.it.q); }); histSave();
+            bs.textContent='⭐ '+R.wrongs.length+'문항 담음'; bs.disabled=true;
+          };
+          if(bw) bw.onclick=function(){ retryWrong(R.wrongs); };
+          if(bt) bt.onclick=function(){ submitResult(R); };
+        }
+      };
+    }
+  });
+}
+function starOn(q){ var id=qid(q), r=HIST[id]||{w:0,r:0,b:0,t:0}; r.b=1; HIST[id]=r; }
 
 /* ─────────────── 화면: 풀이 ─────────────── */
 function renderQuiz(){
@@ -853,10 +927,9 @@ function doSubmit(){
 function submit(){ S.finishedAt=Date.now(); renderResult(); window.scrollTo(0,0); }
 
 /* ─────────────── 화면: 결과 ─────────────── */
-function renderResult(){
-  var n=S.list.length, correct=0;
-  var perArea={};
-  var wrongs=[];
+/* 채점 뒤 기록 — 학습 기록(오답·정답 횟수)·계급 RP. 공용 시험 화면과 예전 결과 화면이 같이 쓴다 */
+function recordResult(){
+  var n=S.list.length, correct=0, perArea={}, wrongs=[];
   S.list.forEach(function(it,j){
     var k=it.area; perArea[k]=perArea[k]||{c:0,t:0}; perArea[k].t++;
     var ok=S.answers[j]===it.q.answer;
@@ -868,8 +941,21 @@ function renderResult(){
   var pct=Math.round(correct/n*100);
   if(window.RankKit) RankKit.award(pct, 'NCS 직업기초능력 — 문제풀이');   /* 랭킹전 RP 정산 */
   var secs=Math.round(((S.finishedAt||Date.now())-S.startedAt)/1000);
-  var mm=Math.floor(secs/60), ss=secs%60;
   var grade = pct>=90?'🏆 최상위권':pct>=80?'👍 안정권':pct>=70?'🙂 합격권':pct>=60?'📈 조금 더!':'💪 복습 필요';
+  return { n:n, correct:correct, pct:pct, perArea:perArea, wrongs:wrongs, secs:secs, grade:grade };
+}
+/* 선생님께 결과 제출 (?rc= 로 열었을 때만 단추가 보인다) */
+function submitResult(R){
+  ResultCollector.open({
+    score: R.pct, correct: R.correct, total: R.n,
+    wrong: R.wrongs.map(function(w){ return w.j+1; }),   // 문항 번호(1부터)
+    durationSec: R.secs
+  });
+}
+function renderResult(){
+  var R=recordResult();
+  var n=R.n, correct=R.correct, perArea=R.perArea, wrongs=R.wrongs, pct=R.pct, secs=R.secs, grade=R.grade;
+  var mm=Math.floor(secs/60), ss=secs%60;
 
   var areaBars=Object.keys(perArea).sort(function(a,b){return ORDER.indexOf(a)-ORDER.indexOf(b);}).map(function(k){
     var p=perArea[k], r=Math.round(p.c/p.t*100);
@@ -920,13 +1006,7 @@ function renderResult(){
   app.querySelector('[data-r="setup"]').onclick=renderSetup;
   app.querySelector('[data-r="again"]').onclick=function(){ start(); };
   var sb=app.querySelector('[data-r="submit"]');
-  if(sb) sb.onclick=function(){
-    ResultCollector.open({
-      score: pct, correct: correct, total: n,
-      wrong: wrongs.map(function(w){ return w.j+1; }),   // 문항 번호(1부터)
-      durationSec: secs
-    });
-  };
+  if(sb) sb.onclick=function(){ submitResult(R); };
   var wo=app.querySelector('[data-r="wrongonly"]'); if(wo) wo.onclick=function(){ retryWrong(wrongs); };
   app.querySelectorAll('[data-star]').forEach(function(b){ b.onclick=function(){
     var j=parseInt(b.getAttribute('data-star'),10), on=toggleStar(S.list[j].q);
@@ -936,8 +1016,9 @@ function renderResult(){
 function retryWrong(wrongs){
   var list=wrongs.map(function(w){ return { area:w.it.area, q:prep({ q:w.it.q.q, cond:w.it.q.cond, table:w.it.q.table, why:w.it.q.why, opts:w.it.q.opts.slice(), answer:w.it.q.answer }) }; });
   list=shuffle(list);
-  S={ list:list, answers:list.map(function(){return null;}), i:0, startedAt:Date.now(), cfg:S.cfg };
-  renderQuiz(); window.scrollTo(0,0);
+  S={ list:list, answers:list.map(function(){return null;}), i:0, startedAt:Date.now(), cfg:S.cfg,
+      title:'틀린 문항만 다시 · '+list.length+'문항' };
+  launch();
 }
 
 renderSetup();
