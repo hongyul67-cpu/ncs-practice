@@ -7,6 +7,8 @@
 <script src="https://hongyul67-cpu.github.io/links/print-exam.js"></script>
 <!-- 풀이·결과 화면은 공용 CBT 시험 화면(11개 CBT 도구가 같은 모양). 못 불러오면 아래 예전 화면 그대로 -->
 <script src="https://hongyul67-cpu.github.io/links/cbt-exam.js"></script>
+<!-- 첫 화면은 공용 첫 화면 틀(CBT 11곳이 같은 배치·밝은 색). 못 불러오면 아래 예전 첫 화면 그대로 -->
+<script src="https://hongyul67-cpu.github.io/links/cbt-home.js"></script>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="robots" content="noindex, nofollow, noarchive, nosnippet">
 <title>NCS 문제풀이 연습</title>
@@ -200,6 +202,20 @@
   .cx-root .tscroll{margin:10px 0 4px}
   .cx-root .exfig{margin-top:10px; display:grid; gap:12px}
   .cx-root .exfig figure.fig{max-width:520px; width:100%}
+  .cx-root .exfig figcaption{color:#5a6878}
+  /* 공용 첫 화면 틀(cbt-home.js) 안에서 쓰는 이 도구 칸 — 잠금 메시지·교사용 학생 코드 */
+  .ch-root .nc-msg{margin:8px 2px 0; font-size:13.5px; min-height:1.2em}
+  .ch-root .nc-msg.err{color:#c92a2a} .ch-root .nc-msg.ok{color:#1e7b34} .ch-root .nc-msg.wait{color:#b35000}
+  .ch-root .nc-now{margin:10px 0 4px; padding:12px 14px; border-radius:12px; text-align:center;
+    background:#e8f0fe; border:1px solid #b6ccf2}
+  .ch-root .nc-now .lab{font-size:12.5px; color:#1f4fa8; font-weight:700}
+  .ch-root .nc-now .big{font-size:30px; font-weight:900; letter-spacing:.12em; margin:2px 0 8px;
+    color:#24324a; font-variant-numeric:tabular-nums}
+  .ch-root table.codes{width:100%; border-collapse:collapse; margin-top:10px; font-size:13.5px}
+  .ch-root table.codes th,.ch-root table.codes td{border-bottom:1px solid #e3e7ee; padding:6px 8px; text-align:left}
+  .ch-root table.codes th{color:#5a6878; font-size:12px}
+  .ch-root table.codes td.mono{color:#1b2430; font-weight:700; letter-spacing:.06em; font-variant-numeric:tabular-nums}
+  .ch-root .tscroll{overflow-x:auto}
   .ncs-tool{display:flex; flex-direction:column; gap:10px}
   .ncs-tool .grade{font-size:17px; font-weight:800}
   .ncs-tool .row{display:flex; gap:8px; flex-wrap:wrap}
@@ -665,8 +681,189 @@ if(window.PrintExam) PrintExam.attach({
   css:'.cond{white-space:pre-line;border:1px solid #555;padding:3px 7px;margin:3px 0;font-size:.95em}'
 });
 
+/* 교사용 학생 코드 칸의 단추들(복사·앞으로의 주차·전체 보기·날짜로 찾기) — 예전 화면·새 틀이 같이 쓴다 */
+function bindTeacher(scope, msgCls){
+  scope.querySelectorAll('[data-copy]').forEach(function(b){ b.onclick=function(){
+    var v=b.getAttribute('data-copy'), old=b.textContent;
+    var done=function(){ b.textContent='복사됨'; setTimeout(function(){ b.textContent=old; },1200); };
+    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done,done);
+    else { var t=document.createElement('textarea'); t.value=v; document.body.appendChild(t);
+           t.select(); try{document.execCommand('copy');}catch(e){} document.body.removeChild(t); done(); }
+  };});
+  var fb=scope.querySelector('#foldBtn');
+  if(fb) fb.onclick=function(){
+    LOCK.showFuture=!LOCK.showFuture;
+    if(!LOCK.showFuture) LOCK.showAll=false;      // 접으면 전체보기도 초기화
+    buildCodeList().then(renderSetup);
+  };
+  var ab=scope.querySelector('#allBtn');
+  if(ab) ab.onclick=function(){ LOCK.showAll=!LOCK.showAll; buildCodeList().then(renderSetup); };
+  var lb=scope.querySelector('#lookBtn'), ld=scope.querySelector('#lookDate');
+  if(lb&&ld) lb.onclick=function(){
+    var msg=scope.querySelector('#lookMsg');
+    if(!ld.value){ msg.className=msgCls+' err'; msg.textContent='날짜를 고르세요.'; return; }
+    LOCK.pickDate=ld.value;
+    var d0=mondayOf(new Date(ld.value+'T00:00:00'));
+    codeFor(LOCK.ms,d0).then(function(c){
+      msg.className=msgCls+' ok';
+      msg.textContent=isoOf(d0)+' ~ '+isoOf(addDays(d0,7))+' 주의 코드 : '+fmtCode(c);
+    });
+  };
+}
+
+/* ─────────────── 첫 화면 — 공용 틀(links/cbt-home.js) ───────────────
+   예전 첫 화면(renderSetup 아래)의 잠금·학생 코드·내 기록·출제 설정·저작권 안내를 틀의 칸으로 옮겼다.
+   큰 카드: 개념 배우기(NCS 마스터) → 바로 채점 연습 → 실전처럼 풀기 → 틀린 문항 → 별표 문항.
+   설정 칸(출제 방식·문항 수·난이도·비중·영역)은 예전 CFG 그대로 — 카드와 「이대로 시작」이 같은 설정으로 출제한다. */
+var SRC_HINT={ random:'문제은행 전체에서 매번 새로 뽑습니다.',
+               wrong:'한 번이라도 틀린 문항만 모아 다시 풉니다. 많이 틀린 것부터 담습니다.',
+               star:'결과 화면에서 ⭐ 담기를 눌러 모아 둔 문항만 풉니다.',
+               fresh:'아직 한 번도 풀지 않은 문항만 풉니다.' };
+var MODE_HINT={ real:'실제 시험처럼 필수과목(의사소통·수리·문제해결·자원관리) 비중을 높여 출제합니다.',
+                equal:'모든 영역에서 고르게 출제합니다.',
+                pick:'아래에서 고른 영역에서만 고르게 출제합니다.' };
+function homeNew(){
+  app.style.display='none'; app.innerHTML='';
+  var st=histStats(), totalBank=countAll(), srcName={ random:'랜덤', wrong:'틀린 문항', star:'별표 문항', fresh:'안 푼 문항' }[CFG.src];
+  var setLine=CFG.count+'문항 · '+srcName+(CFG.level==='all'?'':CFG.level==='basic'?' · 기초':' · 심화');
+  var tier=null; try{ if(window.Rank) tier=Rank.get(); }catch(e){}
+
+  /* 잠금 칸 */
+  var lock;
+  if(LOCK.open){
+    lock={ open:true,
+      title:'실전 연습 문제 열림 · '+esc(LOCK.teacher?'교사용':LOCK.added+'문항'+(LOCK.exp?' · '+LOCK.exp+'까지':'')),
+      html:'<button type="button" class="ch-btn sm" id="relockBtn" data-ch="relock">이 기기에서 잠그기</button>',
+      after:function(el){ el.querySelector('#relockBtn').onclick=relock; } };
+  } else {
+    lock={ title:'실전 연습 문제는 코드를 넣어야 열려요',
+      desc:'수업 시간에 안내한 <b>8자리 코드</b>를 넣으면 실전 연습 문제(시중 교재)가 함께 출제됩니다. '
+          +'코드 없이도 <b>자작 연습 문제 '+totalBank+'문항</b>은 바로 풀 수 있어요.<br>'
+          +'👩‍🏫 <b>선생님</b>은 같은 칸에 교사용 암호를 넣으면 이번 주 학생 코드가 맨 아래에 나옵니다.',
+      html:'<div class="ch-row"><input class="ch-input" type="text" id="pwInput" placeholder="8자리 코드 또는 교사용 암호" '
+          +'autocomplete="off" autocapitalize="off" spellcheck="false"'+(LOCK.busy?' disabled':'')+'>'
+          +'<button type="button" class="ch-btn pri" id="pwBtn" data-ch="unlock"'+(LOCK.busy?' disabled':'')+'>'+(LOCK.busy?'여는 중…':'열기')+'</button></div>'
+          +'<p class="nc-msg '+LOCK.msgType+'" id="pwMsg">'+esc(LOCK.msg)+'</p>',
+      after:function(el){
+        var b=el.querySelector('#pwBtn'), i=el.querySelector('#pwInput');
+        var go=function(){ var v=i.value.trim(); if(!v){ i.focus(); return; } tryUnlock(v,false); };
+        b.onclick=go; i.onkeydown=function(e){ if(e.key==='Enter') go(); };
+      } };
+  }
+
+  /* 큰 카드 — 배우기 → 연습 → 실전 → 오답 */
+  var modes=[
+    { id:'learn', kind:'learn', icon:'📘', title:'개념 먼저 배우기', desc:'NCS 직업기초능력 마스터 — 10개 영역 개념을 정답과 함께 익혀요',
+      href:'https://hongyul67-cpu.github.io/ncs-master/' },
+    { id:'practice', kind:'practice', icon:'✏️', title:'바로 채점 연습', desc:setLine+' · 고르면 바로 정답·해설 (한 번 고르면 못 바꿔요)',
+      onClick:function(){ start({ practice:true }); } },
+    { id:'exam', kind:'exam', icon:'🎲', title:'실전처럼 풀기', desc:setLine+' · 끝에 한 번 채점 · 영역별 정답률', primary:true,
+      onClick:function(){ start(); } },
+    { id:'wrong', kind:'review', icon:'❌', title:'틀린 문항 다시 풀기', badge:st.wrong?st.wrong+'문항':'', disabled:!st.wrong,
+      desc: st.wrong?'많이 틀린 것부터 '+CFG.count+'문항':'아직 틀린 문항이 없어요', onClick:function(){ start({ src:'wrong' }); } },
+    { id:'star', kind:'review', icon:'⭐', title:'별표 문항 풀기', badge:st.star?st.star+'문항':'', disabled:!st.star,
+      desc: st.star?'⭐ 담아 둔 문항만':'결과 화면에서 ⭐ 담기를 누르면 여기로 모여요', onClick:function(){ start({ src:'star' }); } }
+  ];
+
+  /* 출제 설정 — 예전 ①~⑤ */
+  var rows=[
+    { type:'seg', key:'src', label:'① 출제 방식', value:CFG.src, note:SRC_HINT[CFG.src],
+      choices:[{value:'random',text:'🎲 랜덤 출제'},{value:'wrong',text:'❌ 틀린 문항',count:st.wrong},
+               {value:'star',text:'⭐ 별표 문항',count:st.star},{value:'fresh',text:'🆕 안 푼 문항',count:st.fresh}],
+      onChange:function(v){ CFG.src=v; homeNew(); } },
+    { type:'seg', key:'count', label:'② 문항 수', value:CFG.count,
+      choices:[20,30,40,50].map(function(n){ return {value:n, text:n+'문항'}; }),
+      onChange:function(v){ CFG.count=v; homeNew(); } },
+    { type:'seg', key:'level', label:'③ 난이도', value:CFG.level,
+      choices:[{value:'all',text:'전체'},{value:'basic',text:'기초'},{value:'hard',text:'심화'}],
+      onChange:function(v){ CFG.level=v; homeNew(); } }
+  ];
+  if(CFG.src==='random'){
+    rows.push({ type:'seg', key:'mode', label:'④ 출제 비중', value:CFG.mode, note:MODE_HINT[CFG.mode],
+      choices:[{value:'real',text:'실전 비중'},{value:'equal',text:'영역 균등'},{value:'pick',text:'영역 선택'}],
+      onChange:function(v){ CFG.mode=v; homeNew(); } });
+    if(CFG.mode==='pick') rows.push({ type:'chips', key:'area', label:'⑤ 영역 선택', multi:true, value:CFG.picked.slice(),
+      choices:ORDER.map(function(k){ return {value:k, text:areaIc(k)+' '+esc(areaName(k).replace('능력','')), count:poolCount(k)}; }),
+      onChange:function(v){ CFG.picked=v; } });
+  }
+  var secs=[{ id:'set', type:'options', title:'⚙️ 출제 설정', desc:'위 「바로 채점 연습」·「실전처럼 풀기」도 이 설정대로 나와요',
+    rows:rows, go:{ id:'go', text:'이대로 시작 ▶ (끝에 채점)', onClick:function(){ start(); } },
+    after:function(el){
+      var area=el.querySelector('[data-ch^="area:"]');
+      if(area){
+        var r=document.createElement('div'); r.className='ch-row'; r.style.marginTop='8px';
+        [['all','전체 선택'],['none','전체 해제'],['core','필수 4영역']].forEach(function(s){
+          var b=document.createElement('button'); b.type='button'; b.className='ch-btn sm'; b.textContent=s[1];
+          b.setAttribute('data-ch','sel:'+s[0]);
+          b.onclick=function(){
+            CFG.picked = s[0]==='all'?ORDER.slice() : s[0]==='none'?[] : ['comm','math','problem','resource'];
+            homeNew();
+          };
+          r.appendChild(b);
+        });
+        area.closest('.ch-opt').appendChild(r);
+      }
+      var p=document.createElement('button'); p.type='button'; p.className='ch-btn big'; p.style.marginTop='8px';
+      p.setAttribute('data-ch','go-practice'); p.textContent='✏️ 바로 채점 연습으로 시작';
+      p.onclick=function(){ start({ practice:true }); };
+      el.appendChild(p);
+    } }];
+  if(st.solved||st.star) secs.push({ id:'hist', type:'html', fold:true, title:'📈 내 학습 기록',
+    desc:'푼 문항 '+st.solved+' · ⭐ '+st.star,
+    html:'<p class="ch-muted" style="margin:0 0 10px">기록은 이 기기(브라우저)에만 남습니다. 공용 PC 라면 다 풀고 지워 두세요.</p>'
+        +'<button type="button" class="ch-btn" id="clrHist" data-ch="clrHist">🗑️ 푼 기록·별표 모두 지우기</button>',
+    after:function(el){ el.querySelector('#clrHist').onclick=function(){
+      if(confirm('푼 기록과 별표를 모두 지웁니다. 계속할까요?')){ HIST={}; histSave(); homeNew(); }
+    }; } });
+
+  /* 교사용 — 교사 암호로 열었을 때만 */
+  var teacher=null;
+  if(LOCK.teacher){
+    var now=LOCK.codes.filter(function(c){return c.now;})[0], rest=LOCK.codes.filter(function(c){return !c.now;});
+    var h='<div class="ch-muted">학생에게는 <b>그 주의 코드</b>만 알려주세요. 코드는 월요일에 자동으로 바뀝니다. (교사용 · '+LOCK.weeks+'주치)</div>';
+    if(now) h+='<div class="nc-now"><div class="lab">이번 주 학생 코드 · '+now.d0+' ~ '+now.d1+'</div>'
+      +'<div class="big" id="tWeek">'+fmtCode(now.code)+'</div>'
+      +'<button type="button" class="ch-btn sm" data-copy="'+now.code+'" data-ch="copyNow">복사</button></div>';
+    if(rest.length){
+      h+='<div class="ch-row" style="margin-top:10px"><button type="button" class="ch-btn sm" id="foldBtn" data-ch="future">'
+        +(LOCK.showFuture?'▾ ':'▸ ')+'앞으로의 주차 코드 ('+rest.length+'주)</button></div>';
+      if(LOCK.showFuture){
+        h+='<div class="ch-note" style="margin:10px 0 0">교실 화면에 띄울 때는 접어 두세요. 학생이 다음 주 코드를 미리 볼 수 있습니다.(미리 쓰는 것은 막혀 있습니다)</div>'
+          +'<div class="tscroll"><table class="codes"><thead><tr><th>주차</th><th>사용 기간</th><th>코드</th><th></th></tr></thead><tbody>'
+          +rest.map(function(c){ return '<tr><td>'+c.n+'</td><td>'+c.d0+' ~ '+c.d1+'</td>'
+            +'<td class="mono">'+fmtCode(c.code)+'</td>'
+            +'<td><button type="button" class="ch-btn sm" data-copy="'+c.code+'">복사</button></td></tr>'; }).join('')
+          +'</tbody></table></div>'
+          +'<div class="ch-row" style="margin-top:8px"><button type="button" class="ch-btn sm" id="allBtn">'
+          +(LOCK.showAll?'가까운 12주만 보기':'전체 '+LOCK.weeks+'주 보기')+'</button></div>';
+      }
+    }
+    h+='<div class="ch-row" style="margin-top:12px">'
+      +'<input class="ch-input" type="date" id="lookDate" value="'+esc(LOCK.pickDate)+'" title="날짜로 코드 찾기">'
+      +'<button type="button" class="ch-btn" id="lookBtn" data-ch="lookup">그날 코드</button></div>'
+      +'<p class="nc-msg" id="lookMsg"></p>'
+      +'<div id="pePrint" style="margin-top:10px"></div>';
+    teacher={ title:'👩‍🏫 선생님용 — 학생 코드 · 시험지 PDF', html:h, after:function(el){ bindTeacher(el, 'nc-msg'); } };
+  }
+
+  CBTHome.render({
+    tool:'NCS 문제풀이 연습', icon:'📝', sub:'NCS 직업기초능력 10개 영역 · 매번 새로 랜덤 출제 → 자체 채점 · 반복 복습',
+    stats:[
+      { value:totalBank+'문항', label:'문제은행', sub:LOCK.open?'실전 연습 문제 포함':'자작 문항 (코드로 실전 추가)' },
+      { value:st.solved+'', label:'푼 문항', sub:'전체 '+st.total+'문항 중' },
+      { value:st.pct==null?'-':st.pct+'%', label:'누적 정답률' }
+    ].concat(tier?[{ value:esc(tier.tier.full||tier.tier.name||''), label:'내 계급', sub:tier.rp+' RP' }]:[]),
+    lock:lock, modes:modes, sections:secs, teacher:teacher,
+    foot:'📕 실전 연습 문제는 <b>수업 목적</b>으로만 제공되는 자료입니다(저작권법 제25조).<br>'
+        +'수업을 듣는 학생 본인의 학습에만 쓰고, 암호·화면·내용을 외부에 공유하거나 내려받아 배포하지 마세요.'
+  });
+  if(window.PrintExam) PrintExam.refresh();
+}
+
 /* ─────────────── 화면: 설정 ─────────────── */
 function renderSetup(){
+  if(window.CBTHome) return homeNew();            // 공용 첫 화면 틀. 못 불러오면 아래 예전 화면
+  app.style.display='';
   var totalBank=countAll();
   var seg=function(name,val,cur,label){ return '<button data-seg="'+name+'" data-val="'+val+'" class="'+(cur===val?'on':'')+'">'+label+'</button>'; };
   var counts=[20,30,40,50].map(function(n){ return seg('count',n,CFG.count,n+'문항'); }).join('');
@@ -725,32 +922,7 @@ function renderSetup(){
     pwI.onkeydown=function(e){ if(e.key==='Enter') go(); };
   }
   var rl=app.querySelector('#relockBtn'); if(rl) rl.onclick=relock;
-  app.querySelectorAll('[data-copy]').forEach(function(b){ b.onclick=function(){
-    var v=b.getAttribute('data-copy'), old=b.textContent;
-    var done=function(){ b.textContent='복사됨'; setTimeout(function(){ b.textContent=old; },1200); };
-    if(navigator.clipboard&&navigator.clipboard.writeText) navigator.clipboard.writeText(v).then(done,done);
-    else { var t=document.createElement('textarea'); t.value=v; document.body.appendChild(t);
-           t.select(); try{document.execCommand('copy');}catch(e){} document.body.removeChild(t); done(); }
-  };});
-  var fb=app.querySelector('#foldBtn');
-  if(fb) fb.onclick=function(){
-    LOCK.showFuture=!LOCK.showFuture;
-    if(!LOCK.showFuture) LOCK.showAll=false;      // 접으면 전체보기도 초기화
-    buildCodeList().then(renderSetup);
-  };
-  var ab=app.querySelector('#allBtn');
-  if(ab) ab.onclick=function(){ LOCK.showAll=!LOCK.showAll; buildCodeList().then(renderSetup); };
-  var lb=app.querySelector('#lookBtn'), ld=app.querySelector('#lookDate');
-  if(lb&&ld) lb.onclick=function(){
-    var msg=app.querySelector('#lookMsg');
-    if(!ld.value){ msg.className='pwmsg err'; msg.textContent='날짜를 고르세요.'; return; }
-    LOCK.pickDate=ld.value;
-    var d0=mondayOf(new Date(ld.value+'T00:00:00'));
-    codeFor(LOCK.ms,d0).then(function(c){
-      msg.className='pwmsg ok';
-      msg.textContent=isoOf(d0)+' ~ '+isoOf(addDays(d0,7))+' 주의 코드 : '+fmtCode(c);
-    });
-  };
+  bindTeacher(app, 'pwmsg');
   app.querySelectorAll('[data-seg]').forEach(function(b){ b.onclick=function(){
     var n=b.getAttribute('data-seg'), v=b.getAttribute('data-val');
     CFG[n] = (n==='count')? parseInt(v,10) : v;
@@ -780,8 +952,11 @@ function updateModeHint(){
   el.textContent=t;
 }
 
-function start(){
-  var cfg={ count:CFG.count, level:CFG.level, mode:CFG.mode, picked:CFG.picked.slice(), src:CFG.src };
+/* o.practice — 바로 채점 연습(공용 시험 화면 practice:true) · o.src — 이번만 출제 방식 바꾸기(틀린/별표 카드) */
+function start(o){
+  o=o||{};
+  var cfg={ count:CFG.count, level:CFG.level, mode:CFG.mode, picked:CFG.picked.slice(), src:o.src||CFG.src,
+            practice:!!(o.practice && window.CBTExam) };
   var list;
   if(cfg.src==='random'){
     if(cfg.mode==='pick' && !cfg.picked.length){ alert('영역을 하나 이상 선택하세요.'); return; }
@@ -802,7 +977,7 @@ function start(){
 /* 풀이 화면 열기 — 공용 CBT 시험 화면이 있으면 그것으로, 없으면 예전 화면 */
 function launch(){
   if(window.CBTExam) cbtRun();
-  else { renderQuiz(); window.scrollTo(0,0); }
+  else { if(window.CBTHome) CBTHome.hide(); app.style.display=''; renderQuiz(); window.scrollTo(0,0); }
 }
 
 /* ─────────────── 공용 CBT 시험 화면 (links/cbt-exam.js) ───────────────
@@ -822,7 +997,8 @@ function cbtRun(){
   var ss=S, c=ss.cfg||{};
   CBTExam.start({
     tool:'NCS 직업기초능력',
-    title: ss.title || ((SRC_NAME[c.src]||'랜덤 출제')+(LV_NAME[c.level]||'')+' · '+ss.list.length+'문항'),
+    title: (c.practice?'연습 · ':'')+(ss.title || ((SRC_NAME[c.src]||'랜덤 출제')+(LV_NAME[c.level]||'')+' · '+ss.list.length+'문항')),
+    practice: !!c.practice,          // 고르면 바로 맞음/틀림·해설, 문항마다 채점 1회(공용 시험 화면)
     items: ss.list.map(function(it,i){
       return { q:itemHtml(it.q), o:it.q.opts.map(esc), a:it.q.answer, subject:areaName(it.area), no:i+1, e:whyHtml(it) };
     }),
@@ -830,7 +1006,7 @@ function cbtRun(){
     subjects: ORDER.map(areaName),
     above:'.fx-banner,.fx-flash',
     retryText:'새 문제 다시',
-    onRetry:function(){ start(); },
+    onRetry:function(){ start({ practice:c.practice, src:c.src }); },
     onExit:function(){ renderSetup(); window.scrollTo(0,0); },
     onFinish:function(r){
       S=ss;
@@ -839,7 +1015,7 @@ function cbtRun(){
       var R=recordResult();
       return {
         html:'<div class="ncs-tool">'
-          +'<div class="grade">'+R.grade+' <span style="font-weight:600;font-size:14px;color:#5b6778">· 틀린 문제는 처음 화면 「❌ 틀린 문항」에서 다시 풀 수 있어요</span></div>'
+          +'<div class="grade">'+R.grade+' <span style="font-weight:600;font-size:14px;color:#5b6778">· 틀린 문제는 처음 화면 「❌ 틀린 문항 다시 풀기」에서 다시 풀 수 있어요</span></div>'
           +'<div class="row">'
           +(R.wrongs.length?'<button class="cx-btn" data-k="star">⭐ 틀린 문항 모두 담기 ('+R.wrongs.length+')</button>'
                            +'<button class="cx-btn" data-k="wrong">❌ 틀린 문항만 풀기</button>':'')
