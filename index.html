@@ -404,6 +404,7 @@ function codeFor(msBytes, weekStart){
     });
 }
 /* 교사용으로 열렸을 때 앞으로 N주치 코드를 미리 계산해 둔다 */
+window.__weekCodeNow=function(){ return (LOCK.teacher&&LOCK.ms)?codeFor(LOCK.ms,mondayOf(new Date())):Promise.resolve(null); };   // 결과 화면(공용 cbt-exam.js)에 「이번 주 학생 코드」 한 줄 — 교사로 열었을 때만 8자리, 아니면 null
 function buildCodeList(){
   if(!LOCK.ms) return Promise.resolve();
   var ep=new Date(LOCK.epoch+'T00:00:00'), first=mondayOf(ep);
