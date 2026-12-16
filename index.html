@@ -239,8 +239,30 @@
   .choice.correct{box-shadow:0 3px 0 #58cc6a}
   .choice.wrong{box-shadow:0 3px 0 #ff8a9a}
 </style>
+<style>
+#ncsBasis{background:transparent;color:inherit;font:inherit;font-weight:700;padding:3px 0;text-decoration:underline;text-underline-offset:3px;border:0;cursor:pointer}
+#basisNote{width:min(27rem,90vw);box-sizing:border-box;max-height:88dvh;overflow:auto;padding:1.1rem 1.35rem;border:0;border-radius:18px;color:#21335b;background:#fff;font-size:1rem;line-height:1.6;word-break:keep-all;overflow-wrap:anywhere}
+#basisNote::backdrop{background:rgba(10,20,40,.52)}
+#basisNote h2{font-size:1.2rem;margin:0}
+#basisNote p{margin:.7rem 0}
+#basisNote a{color:#164d92;text-decoration:underline}
+#basisNote button{border-radius:10px;border:0;background:#204b8a;color:white;font:inherit;padding:.45rem .9rem;cursor:pointer;width:100%;margin-top:1rem}
+</style>
 </head>
 <body>
+<dialog id="basisNote" aria-labelledby="basisTitle">
+  <h2 id="basisTitle">직업공통능력 7개 영역</h2>
+  <p>고용노동부가 개편한 영역은 의사소통능력, 수리능력, 문제해결능력, 자기관리능력, 대인관계능력, 디지털능력, 직업윤리입니다.</p>
+  <p>이 연습은 기존 직업기초능력 10개 영역으로 분류합니다. 예를 들어 스프레드시트 활용 문제는 기존의 ‘정보능력’에서 찾을 수 있습니다.</p>
+  <p>지원할 기관의 채용 공고에서 평가 영역과 출제 방식을 먼저 확인하세요.</p>
+  <a href="https://www.moel.go.kr/news/enews/report/enewsView.do?news_seq=19314" target="_blank" rel="noopener noreferrer">고용노동부 개편 안내 ↗</a>
+  <form method="dialog"><button type="submit">연습으로 돌아가기</button></form>
+</dialog>
+<script>
+document.addEventListener('click',function(e){
+  if(e.target.closest('#ncsBasis')) document.getElementById('basisNote').showModal();
+});
+</script>
 <div class="wrap" id="app"></div>
 
 <!-- 결과 제출 위젯 — 선생님이 ?rc=<Apps Script exec 주소> 를 붙여 나눠주면 그 시트로 제출됨
@@ -333,7 +355,7 @@ if(typeof AREAS==='undefined'){ document.getElementById('app').innerHTML='<div c
 
 var app=document.getElementById('app');
 
-/* ── 영역 순서 & 실전 출제비중(필수과목 중심) ── */
+/* ── 영역 순서 & 연습용 배분 예시 ── */
 var ORDER=['comm','math','problem','resource','self','relation','info','tech','org','ethic'];
 var WEIGHT={comm:5, math:5, problem:5, resource:3, self:1, relation:1, info:1, tech:1, org:1, ethic:1};
 
@@ -459,7 +481,7 @@ function tryUnlock(pass, silent){
   renderSetup();
   var before=countAll();
   return decryptBank(pass).then(function(r){
-    (0,eval)(r.code);                              // 교재 문항을 AREAS에 합류
+    (0,eval)(r.code); splitIds=null;                              // 교재 문항을 AREAS에 합류
     LOCK.open=true; LOCK.busy=false;
     LOCK.added=countAll()-before;
     LOCK.label=r.info.label||''; LOCK.exp=r.info.exp||null;
@@ -563,9 +585,31 @@ function lockCardHtml(){
 var HIST_KEY='ncs_practice_hist_v1';
 var HIST=(function(){ try{ return JSON.parse(localStorage.getItem(HIST_KEY))||{}; }catch(e){ return {}; } })();
 function histSave(){ try{ localStorage.setItem(HIST_KEY, JSON.stringify(HIST)); }catch(e){} }
-function qid(q){ // 문항 본문으로 만든 짧은 해시 (FNV-1a)
+// 발문·보기가 같고 조건·표가 다른 문항만 이력 키를 나눈다. 나머지 기존 기록은 유지한다.
+function questionKey(q){ return JSON.stringify([q.q||'', (q.opts||[]).slice().sort(),q.cond||'',q.table||null]); }
+var splitIds;
+function qid(q){
+  if(!splitIds){
+    splitIds=Object.create(null);
+    var first=Object.create(null);
+    ORDER.forEach(function(area){
+      pool(area,'all').forEach(function(item){
+        var id=oldId(item), full=questionKey(item);
+        if(first[id] && first[id]!==full) splitIds[id]=true;
+        first[id]=full;
+      });
+    });
+  }
+  var id=oldId(q);
+  return splitIds[id]?id+'-'+itemHash(questionKey(q)):id;
+}
+function oldId(q){ // 문항 본문으로 만든 짧은 해시 (FNV-1a)
   // 보기는 풀 때마다 섞이므로 정렬해서 넣는다 → 셔플과 무관하게 같은 id
-  var s=(q.q||'')+'|'+(q.opts||[]).slice().sort().join('¦'), h=0x811c9dc5;
+  var s=(q.q||'')+'|'+(q.opts||[]).slice().sort().join('¦');
+  return itemHash(s);
+}
+function itemHash(s){
+  var h=0x811c9dc5;
   for(var i=0;i<s.length;i++){ h^=s.charCodeAt(i); h=(h*0x01000193)>>>0; }
   return h.toString(36);
 }
@@ -617,7 +661,7 @@ function pool(areaKey, level){
   function take(q){ if(!q||!q.opts||typeof q.answer!=='number') return;
     /* 조건(cond)까지 넣어야 한다 — 참거짓·조건추리는 발문과 보기가 같고 진술만 다른
        별개 문항이 많아, 빼면 서로 다른 문제가 같은 것으로 묶여 사라진다. */
-    var key=(q.q||'')+'|'+(q.opts||[]).join('¦')+'|'+(q.cond||''); if(seen[key]) return; seen[key]=1; out.push(q); }
+    var key=questionKey(q); if(seen[key]) return; seen[key]=1; out.push(q); }
   var g=a.games||{};
   for(var gk in g){ if(gk==='order') continue; var gg=g[gk]; if(!gg) continue;
     if(level!=='hard') (gg.basic||[]).forEach(take);
@@ -634,7 +678,8 @@ function shuffle(arr){ var a=arr.slice(); for(var i=a.length-1;i>0;i--){ var j=M
 var KEEP=['모두','없다','없음','해당 없','위 ','위의','정답 없','알 수 없']; // 순서 고정 보기
 function prep(q){
   var opts=q.opts.map(function(t,i){return {t:t,orig:i};});
-  var fixed=q.opts.some(function(t){ return KEEP.some(function(k){ return String(t).indexOf(k)>=0; }); });
+  // 해설이나 지문에서 보기 번호를 가리키면 인쇄본과 같은 번호를 유지한다.
+  var fixed=q.opts.length===2 || /[①-⑳❶-❿]|[0-9]\s*번|(?:보기|선택지|선지)\s*[(（]?[1-9]/.test([q.q,q.cond,q.why,JSON.stringify(q.table)].concat(q.opts).join(' ')) || q.opts.some(function(t){ return KEEP.some(function(k){ return String(t).indexOf(k)>=0; }); });
   if(!fixed) opts=shuffle(opts);
   var ans=0; for(var i=0;i<opts.length;i++){ if(opts[i].orig===q.answer){ ans=i; break; } }
   return { q:q.q, cond:q.cond, table:q.table, why:q.why, opts:opts.map(function(o){return o.t;}), answer:ans };
@@ -662,9 +707,9 @@ function buildSession(cfg){
     got.forEach(function(q){ picked.push({area:k, raw:q}); });
   });
   if(shortfall>0){
-    var usedKeys={}; picked.forEach(function(p){ usedKeys[(p.raw.q||'')+'|'+p.raw.opts.join('¦')]=1; });
+    var usedKeys={}; picked.forEach(function(p){ usedKeys[questionKey(p.raw)]=1; });
     var extra=[];
-    areas.forEach(function(k){ pool(k,cfg.level).forEach(function(q){ var kk=(q.q||'')+'|'+q.opts.join('¦'); if(!usedKeys[kk]) extra.push({area:k, raw:q}); }); });
+    areas.forEach(function(k){ pool(k,cfg.level).forEach(function(q){ var kk=questionKey(q); if(!usedKeys[kk]) extra.push({area:k, raw:q}); }); });
     shuffle(extra).slice(0,shortfall).forEach(function(e){ picked.push(e); });
   }
   picked=shuffle(picked);
@@ -761,7 +806,7 @@ var SRC_HINT={ random:'문제은행 전체에서 매번 새로 뽑습니다.',
                wrong:'한 번이라도 틀린 문항만 모아 다시 풉니다. 많이 틀린 것부터 담습니다.',
                star:'결과 화면에서 ⭐ 담기를 눌러 모아 둔 문항만 풉니다.',
                fresh:'아직 한 번도 풀지 않은 문항만 풉니다.' };
-var MODE_HINT={ real:'실제 시험처럼 필수과목(의사소통·수리·문제해결·자원관리) 비중을 높여 출제합니다.',
+var MODE_HINT={ real:'의사소통·수리·문제해결·자원관리 비중을 높인 연습 예시입니다. 기관별 평가 영역은 채용 공고를 확인하세요.',
                 equal:'모든 영역에서 고르게 출제합니다.',
                 pick:'아래에서 고른 영역에서만 고르게 출제합니다.' };
 function homeNew(){
@@ -822,7 +867,7 @@ function homeNew(){
   ];
   if(CFG.src==='random'){
     rows.push({ type:'seg', key:'mode', label:'④ 출제 비중', value:CFG.mode, note:MODE_HINT[CFG.mode],
-      choices:[{value:'real',text:'실전 비중'},{value:'equal',text:'영역 균등'},{value:'pick',text:'영역 선택'}],
+      choices:[{value:'real',text:'집중 연습'},{value:'equal',text:'영역 균등'},{value:'pick',text:'영역 선택'}],
       onChange:function(v){ CFG.mode=v; homeNew(); } });
     if(CFG.mode==='pick') rows.push({ type:'chips', key:'area', label:'⑤ 영역 선택', multi:true, value:CFG.picked.slice(),
       choices:ORDER.map(function(k){ return {value:k, text:areaIc(k)+' '+esc(areaName(k).replace('능력','')), count:poolCount(k)}; }),
@@ -834,7 +879,7 @@ function homeNew(){
       var area=el.querySelector('[data-ch^="area:"]');
       if(area){
         var r=document.createElement('div'); r.className='ch-row'; r.style.marginTop='8px';
-        [['all','전체 선택'],['none','전체 해제'],['core','필수 4영역']].forEach(function(s){
+        [['all','전체 선택'],['none','전체 해제'],['core','집중 4영역']].forEach(function(s){
           var b=document.createElement('button'); b.type='button'; b.className='ch-btn sm'; b.textContent=s[1];
           b.setAttribute('data-ch','sel:'+s[0]);
           b.onclick=function(){
@@ -889,7 +934,7 @@ function homeNew(){
   }
 
   CBTHome.render({
-    tool:'NCS 문제풀이 연습', icon:'📝', sub:'NCS 직업기초능력 10개 영역 · 매번 새로 랜덤 출제 → 자체 채점 · 반복 복습',
+    tool:'NCS 문제풀이 연습', icon:'📝', sub:'기존 직업기초능력 10개 영역 · <button type="button" id="ncsBasis" aria-haspopup="dialog">개편 7개 영역 보기</button>',
     stats:[
       { value:totalBank+'문항', label:'문제은행', sub:LOCK.open?'실전 연습 문제 포함':'자작 문항 (코드로 실전 추가)' },
       { value:st.solved+'', label:'푼 문항', sub:'전체 '+st.total+'문항 중' },
@@ -910,7 +955,7 @@ function renderSetup(){
   var seg=function(name,val,cur,label){ return '<button data-seg="'+name+'" data-val="'+val+'" class="'+(cur===val?'on':'')+'">'+label+'</button>'; };
   var counts=[20,30,40,50].map(function(n){ return seg('count',n,CFG.count,n+'문항'); }).join('');
   var levels=seg('level','all',CFG.level,'전체')+seg('level','basic',CFG.level,'기초')+seg('level','hard',CFG.level,'심화');
-  var modes=seg('mode','real',CFG.mode,'실전 비중')+seg('mode','equal',CFG.mode,'영역 균등')+seg('mode','pick',CFG.mode,'영역 선택');
+  var modes=seg('mode','real',CFG.mode,'집중 연습')+seg('mode','equal',CFG.mode,'영역 균등')+seg('mode','pick',CFG.mode,'영역 선택');
   var areaBtns=ORDER.map(function(k){
     return '<button data-area="'+k+'" class="'+(CFG.picked.indexOf(k)>=0?'on':'')+'">'+areaIc(k)+' '+areaName(k).replace('능력','')+'<span class="cnt">'+poolCount(k)+'</span></button>';
   }).join('');
@@ -940,7 +985,7 @@ function renderSetup(){
       +'<p class="muted" style="margin:8px 2px 0" id="modeHint"></p></div>'
     +'<div class="field" id="pickField" style="display:none"><label>⑤ 영역 선택</label>'
       +'<div class="areagrid">'+areaBtns+'</div>'
-      +'<div class="selrow"><button data-sel="all">전체 선택</button><button data-sel="none">전체 해제</button><button data-sel="core">필수 4영역</button></div></div>'
+      +'<div class="selrow"><button data-sel="all">전체 선택</button><button data-sel="none">전체 해제</button><button data-sel="core">집중 4영역</button></div></div>'
     +'<button class="go" id="startBtn">시작하기 ▶</button>'
     +'<div class="notice">📕 이 페이지의 실전 연습 문제는 <b>수업 목적</b>으로만 제공되는 자료입니다(저작권법 제25조). '
       +'수업을 듣는 학생 본인의 학습에만 쓰고, 암호·화면·내용을 외부에 공유하거나 내려받아 배포하지 마세요.</div>'
@@ -988,7 +1033,7 @@ function renderSetup(){
 }
 function updateModeHint(){
   var el=app.querySelector('#modeHint'); if(!el) return;
-  var t={ real:'실제 시험처럼 필수과목(의사소통·수리·문제해결·자원관리) 비중을 높여 출제합니다.',
+  var t={ real:'의사소통·수리·문제해결·자원관리 비중을 높인 연습 예시입니다. 기관별 평가 영역은 채용 공고를 확인하세요.',
           equal:'선택한(또는 전체) 영역에서 고르게 출제합니다.',
           pick:'아래에서 고른 영역에서만 균등하게 출제합니다.' }[CFG.mode];
   el.textContent=t;
