@@ -626,7 +626,7 @@ function toggleStar(q){
 }
 function allQuestions(){
   var out=[], seen={};
-  ORDER.forEach(function(k){ pool(k,'all').forEach(function(q){
+  historyAreas().forEach(function(k){ pool(k,'all').forEach(function(q){
     var id=qid(q); if(seen[id]) return; seen[id]=1; out.push({area:k, raw:q, id:id}); }); });
   return out;
 }
@@ -720,6 +720,15 @@ function poolCountLvl(k,level){ return pool(k,level).length; }
 /* ── 상태 ── */
 var S=null;
 var CFG={ count:30, level:'all', mode:'real', picked:ORDER.slice(), src:'random' };
+// 합격노트는 영역 이름만 전달한다. 링크로 열 때만 그 영역의 문제와 복습 기록부터 보여 준다.
+var entryArea=new URLSearchParams(location.search).get('area');
+if(ORDER.indexOf(entryArea)<0) entryArea=null;
+if(entryArea){ CFG.mode='pick'; CFG.picked=[entryArea]; CFG.count=20; }
+function historyAreas(){ return entryArea && CFG.mode==='pick'?CFG.picked:ORDER; }
+function areaCaption(){
+  if(!entryArea||CFG.mode!=='pick')return '';
+  return CFG.picked.length===1?areaName(CFG.picked[0]):'선택 '+CFG.picked.length+'개 영역';
+}
 
 /* 오답·별표·안 푼 문항으로만 세션 만들기 */
 function buildFromHistory(cfg){
@@ -812,7 +821,8 @@ var MODE_HINT={ real:'의사소통·수리·문제해결·자원관리 비중을
 function homeNew(){
   app.style.display='none'; app.innerHTML='';
   var st=histStats(), totalBank=countAll(), srcName={ random:'랜덤', wrong:'틀린 문항', star:'별표 문항', fresh:'안 푼 문항' }[CFG.src];
-  var setLine=CFG.count+'문항 · '+srcName+(CFG.level==='all'?'':CFG.level==='basic'?' · 기초':' · 심화');
+  var scope=areaCaption(), single=scope&&CFG.picked.length===1?CFG.picked[0]:null;
+  var setLine=(scope?scope+' · ':'')+CFG.count+'문항 · '+srcName+(CFG.level==='all'?'':CFG.level==='basic'?' · 기초':' · 심화');
   var tier=null; try{ if(window.Rank) tier=Rank.get(); }catch(e){}
 
   /* 잠금 칸 */
@@ -840,8 +850,8 @@ function homeNew(){
 
   /* 큰 카드 — 배우기 → 연습 → 실전 → 오답 */
   var modes=[
-    { id:'learn', kind:'learn', icon:'📘', title:'개념 먼저 배우기', desc:'NCS 직업기초능력 마스터 — 10개 영역 개념을 정답과 함께 익혀요',
-      href:'https://hongyul67-cpu.github.io/ncs-master/' },
+    { id:'learn', kind:'learn', icon:'📘', title:'개념 먼저 배우기', desc:single?scope+' 개념과 게임 열기':'NCS 직업기초능력 마스터 — 10개 영역 개념을 정답과 함께 익혀요',
+      href:'https://hongyul67-cpu.github.io/ncs-master/'+(single?'?area='+single:'') },
     { id:'practice', kind:'practice', icon:'✏️', title:'바로 채점 연습', desc:setLine+' · 고르면 바로 정답·해설 (한 번 고르면 못 바꿔요)',
       onClick:function(){ start({ practice:true }); } },
     { id:'exam', kind:'exam', icon:'🎲', title:'실전처럼 풀기', desc:setLine+' · 끝에 한 번 채점 · 영역별 정답률', primary:true,
@@ -854,7 +864,7 @@ function homeNew(){
 
   /* 출제 설정 — 예전 ①~⑤ */
   var rows=[
-    { type:'seg', key:'src', label:'① 출제 방식', value:CFG.src, note:SRC_HINT[CFG.src],
+    { type:'seg', key:'src', label:'① 출제 방식', value:CFG.src, note:scope?scope+' 범위에서 출제합니다.':SRC_HINT[CFG.src],
       choices:[{value:'random',text:'🎲 랜덤 출제'},{value:'wrong',text:'❌ 틀린 문항',count:st.wrong},
                {value:'star',text:'⭐ 별표 문항',count:st.star},{value:'fresh',text:'🆕 안 푼 문항',count:st.fresh}],
       onChange:function(v){ CFG.src=v; homeNew(); } },
@@ -871,7 +881,7 @@ function homeNew(){
       onChange:function(v){ CFG.mode=v; homeNew(); } });
     if(CFG.mode==='pick') rows.push({ type:'chips', key:'area', label:'⑤ 영역 선택', multi:true, value:CFG.picked.slice(),
       choices:ORDER.map(function(k){ return {value:k, text:areaIc(k)+' '+esc(areaName(k).replace('능력','')), count:poolCount(k)}; }),
-      onChange:function(v){ CFG.picked=v; } });
+      onChange:function(v){ CFG.picked=v; if(entryArea) homeNew(); } });
   }
   var secs=[{ id:'set', type:'options', title:'⚙️ 출제 설정', desc:'위 「바로 채점 연습」·「실전처럼 풀기」도 이 설정대로 나와요',
     rows:rows, go:{ id:'go', text:'이대로 시작 ▶ (끝에 채점)', onClick:function(){ start(); } },
@@ -895,7 +905,7 @@ function homeNew(){
       p.onclick=function(){ start({ practice:true }); };
       el.appendChild(p);
     } }];
-  if(st.solved||st.star) secs.push({ id:'hist', type:'html', fold:true, title:'📈 내 학습 기록',
+  if(!scope&&(st.solved||st.star)) secs.push({ id:'hist', type:'html', fold:true, title:'📈 내 학습 기록',
     desc:'푼 문항 '+st.solved+' · ⭐ '+st.star,
     html:'<p class="ch-muted" style="margin:0 0 10px">기록은 이 기기(브라우저)에만 남습니다. 공용 PC 라면 다 풀고 지워 두세요.</p>'
         +'<button type="button" class="ch-btn" id="clrHist" data-ch="clrHist">🗑️ 푼 기록·별표 모두 지우기</button>',
@@ -934,10 +944,10 @@ function homeNew(){
   }
 
   CBTHome.render({
-    tool:'NCS 문제풀이 연습', icon:'📝', sub:'기존 직업기초능력 10개 영역 · <button type="button" id="ncsBasis" aria-haspopup="dialog">개편 7개 영역 보기</button>',
+    tool:'NCS 문제풀이 연습'+(scope?' · '+scope:''), icon:'📝', sub:'기존 직업기초능력 10개 영역 · <button type="button" id="ncsBasis" aria-haspopup="dialog">개편 7개 영역 보기</button>',
     stats:[
       { value:totalBank+'문항', label:'문제은행', sub:LOCK.open?'실전 연습 문제 포함':'자작 문항 (코드로 실전 추가)' },
-      { value:st.solved+'', label:'푼 문항', sub:'전체 '+st.total+'문항 중' },
+      { value:st.solved+'', label:'푼 문항', sub:(scope||'전체')+' '+st.total+'문항 중' },
       { value:st.pct==null?'-':st.pct+'%', label:'누적 정답률' }
     ].concat(tier?[{ value:esc(tier.tier.full||tier.tier.name||''), label:'내 계급', sub:tier.rp+' RP' }]:[]),
     lock:lock, modes:modes, sections:secs, teacher:teacher,
@@ -970,12 +980,12 @@ function renderSetup(){
     : '아직 푼 기록이 없습니다. 랜덤 출제로 시작해 보세요.';
 
   app.innerHTML=''
-  +'<h1>NCS 문제풀이 연습</h1>'
+  +'<h1>NCS 문제풀이 연습'+(areaCaption()?' · '+areaCaption():'')+'</h1>'
   +'<p class="tagline">문제은행 <b style="color:var(--ink)">'+totalBank+'문항</b>에서 매번 새로 랜덤 출제 → 자체 채점. 반복 복습용.</p>'
   +lockCardHtml()
   +'<div id="pePrint"></div>'
   +'<div class="mystat"><span>📈 '+statLine+'</span>'
-    +(st.solved?'<button class="linkbtn" id="clrHist">기록 지우기</button>':'')+'</div>'
+    +(st.solved&&!areaCaption()?'<button class="linkbtn" id="clrHist">기록 지우기</button>':'')+'</div>'
   +'<div class="card">'
     +'<div class="field"><label>① 출제 방식</label><div class="seg src">'+srcs+'</div>'
       +'<p class="muted" style="margin:8px 2px 0" id="srcHint"></p></div>'
@@ -996,7 +1006,7 @@ function renderSetup(){
                 wrong:'한 번이라도 틀린 문항만 모아 다시 풉니다. 많이 틀린 것부터 담습니다.',
                 star:'풀이·복습 화면에서 ⭐를 눌러 담아 둔 문항만 풉니다.',
                 fresh:'아직 한 번도 풀지 않은 문항만 풉니다.' }[CFG.src];
-  app.querySelector('#srcHint').textContent=srcHint;
+  app.querySelector('#srcHint').textContent=areaCaption()?areaCaption()+' 범위에서 출제합니다.':srcHint;
   app.querySelector('#modeField').style.display = CFG.src==='random' ? '' : 'none';
   var ch=app.querySelector('#clrHist');
   if(ch) ch.onclick=function(){
@@ -1044,6 +1054,7 @@ function start(o){
   o=o||{};
   var cfg={ count:CFG.count, level:CFG.level, mode:CFG.mode, picked:CFG.picked.slice(), src:o.src||CFG.src,
             practice:!!(o.practice && window.CBTExam) };
+  if(entryArea && cfg.mode==='pick' && !cfg.picked.length){ alert('영역을 하나 이상 선택하세요.'); return; }
   var list;
   if(cfg.src==='random'){
     if(cfg.mode==='pick' && !cfg.picked.length){ alert('영역을 하나 이상 선택하세요.'); return; }
