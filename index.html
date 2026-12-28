@@ -450,7 +450,7 @@ function codeAt(d0){
   if(LOCK.ms) return codeFor(LOCK.ms,d0);
   return Promise.resolve((LOCK.semCodes&&LOCK.semCodes[isoOf(d0)])||null);
 }
-function teacherTag(){ return LOCK.sem?LOCK.sem+'학기 교사 코드':'교사용'; }
+function teacherTag(){ return LOCK.sem?(LOCK.sub?'서브 마스터':LOCK.sem+'학기 교사 코드')+'':'교사용'; }
 window.__weekCodeNow=function(){ return LOCK.teacher?codeAt(mondayOf(new Date())):Promise.resolve(null); };   // 결과 화면(공용 cbt-exam.js)에 「이번 주 학생 코드」 한 줄 — 교사로 열었을 때만 8자리, 아니면 null
 function buildCodeList(){
   if(!LOCK.ms && LOCK.semCodes){                    // 학기 교사 코드 — 그 학기 주들만(표에 있는 것만)
